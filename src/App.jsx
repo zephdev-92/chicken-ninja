@@ -37,26 +37,23 @@ export default function App() {
   const [infoOpen, setInfoOpen] = useState(false);
   const [roundAnimating, setRoundAnimating] = useState(false);
   const sound      = useSound();
-  // Wide screens (desktop, tablet landscape) lay the control tray out as a single
-  // horizontal bar across the full width instead of the stacked phone column, so the
-  // road keeps as much height as possible.
-  const wide       = useMediaQuery('(min-width: 900px)');
-  // Only very wide screens have room for levels and bet controls side by side
-  // inside the board; between 900 and 1400px they stack (board stays compact).
-  const xwide      = useMediaQuery('(min-width: 1400px)');
-  // Laptop-sized windows (wide enough for the side-by-side board, but short) also
-  // switch to it, so the stacked board doesn't eat half the height.
-  const shortWide  = useMediaQuery('(min-width: 1260px) and (max-height: 800px)');
-  // Phone held sideways: very little height, plenty of width — controls go in a row.
-  const landscapeShort = useMediaQuery('(orientation: landscape) and (max-height: 520px)');
+  // Everything but an upright phone (desktop, tablet, phone held sideways) lays the
+  // controls out as one slim bar — levels | message | bet — so the road keeps the
+  // height, with the play planks laid over the free bottom-left corner of the scene.
+  const bar        = useMediaQuery('(min-width: 700px), (orientation: landscape) and (max-height: 520px)');
+  // Bar on a small tablet / sideways phone: tighter gaps and lettering.
+  const barTight   = useMediaQuery('(max-width: 899px)');
   // Short or narrow viewports (real phones once browser chrome is subtracted, e.g.
   // ~360×560 on Android Firefox): every control shrinks and the cosmetic wins ticker
   // is hidden, so the road always keeps a usable share of the height.
   // Laptops (wide but ~650px tall) keep the full-size controls: only phones and
   // genuinely short windows go compact.
   const compact    = useMediaQuery('(max-width: 899px) and (max-height: 760px), (max-height: 600px), (max-width: 380px)');
-  const rowTray    = wide || landscapeShort; // board | action planks side by side
-  const boardRow   = xwide || shortWide || landscapeShort; // levels | bet side by side inside the board
+  // Desktop / large tablet: room for the framed message inside the bar. Everywhere else
+  // it is written on the scene's bottom moulding, where it costs no height.
+  const framedMessage = bar && !barTight;
+  const portrait   = useMediaQuery('(orientation: portrait)');
+  const barHeight  = !bar ? 44 : compact ? 48 : 54; // levels, message and bet row
   const prevStatus = useRef(status);
   // Latest finished round, only when it matches the current end state (history[0] is
   // the round that just busted/cashed out — see socketClient.js addHistory calls).
@@ -80,6 +77,33 @@ export default function App() {
     else if (event === 'impact') sound.bust();
     else if (event === 'target-hit') sound.targetHit();
   };
+
+  const statusLine = (
+    <>
+      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>
+        {translate(betError || message)}
+      </span>
+      {status === 'active' && (
+        <span style={{ color: theme.accentGold, flexShrink: 0 }}>
+          · {t('game.remaining', { count: lanesRemaining })}
+        </span>
+      )}
+      {status === 'cashed' && cashoutMultiplier != null && (
+        <span style={{ color: theme.accentGold, flexShrink: 0 }}>· {fmt.multiplier(cashoutMultiplier)}</span>
+      )}
+    </>
+  );
+
+  const actionButtons = (
+    <ActionButtons
+      onScene={bar}
+      bet={bet} balance={balance} minBet={minBet}
+      status={status} isIdleLike={isIdleLike} actionPending={actionPending}
+      step={step_} multiplier={multiplier} activeBet={activeBet}
+      roundAnimating={roundAnimating}
+      onStart={startRound} onStep={step} onCashOut={cashOut}
+    />
+  );
 
   return (
     // Fullscreen responsive: the game fills the whole viewport in both directions —
@@ -118,7 +142,30 @@ export default function App() {
           {/* Wood moulding framing the scene top and bottom — overlaid (not extra rows)
               so the canvas size and PixiRenderer layout stay untouched. */}
           <div style={{ ...sceneEdge, height: compact ? '12px' : '23px', top: 0 }} />
-          <div style={{ ...sceneEdge, height: compact ? '12px' : '23px', bottom: 0 }} />
+          {/* Without a framed message in the tray, the bottom moulding carries the status
+              (and any bet error). */}
+          <div style={{
+            ...sceneEdge, height: framedMessage ? '23px' : '26px', bottom: 0,
+            ...(!framedMessage && {
+              ...woodText, fontWeight: 700, fontSize: 'clamp(10px, 3vw, 14px)', lineHeight: 1,
+              display: 'flex', gap: '5px', alignItems: 'center', justifyContent: 'center',
+              padding: '0 6px', whiteSpace: 'nowrap',
+            }),
+          }}>
+            {!framedMessage && statusLine}
+          </div>
+          {/* The chicken always waits at 30% of the width (VIEW_ANCHOR in PixiRenderer), so
+              the corner to its left is free: the planks stop short of the tile it stands
+              on (half a tile ≈ 11cqh, capped like the scene scale). Upright tablets have
+              open sand below the whole track instead, so there they can be wider. */}
+          {bar && (
+            <div style={{
+              position: 'absolute', zIndex: 3, left: compact ? '10px' : '16px', bottom: '34px',
+              width: portrait ? '300px' : 'min(30cqw - min(11cqh, max(63px, 5cqw)) - 26px, 420px)',
+            }}>
+              {actionButtons}
+            </div>
+          )}
           <ResultBoard
             status={status}
             roundAnimating={roundAnimating}
@@ -136,7 +183,7 @@ export default function App() {
             aria-label={t('game.infoButton')}
             title={t('game.infoTitle')}
             style={{
-              position: 'absolute', zIndex: 3, right: compact ? '8px' : '12px', bottom: compact ? '18px' : '31px',
+              position: 'absolute', zIndex: 3, right: compact ? '8px' : '12px', bottom: '34px',
               width: compact ? '28px' : '32px', height: compact ? '28px' : '32px', padding: 0, border: 'none',
               borderRadius: '50%', cursor: 'pointer', opacity: 0.85,
               background: `url(${WOOD.checkOff}) center / 100% 100% no-repeat`,
@@ -149,81 +196,57 @@ export default function App() {
           </button>
         </div>
 
-        {/* Sized to its own content, pinned to the bottom — no flex:1/justify-center,
-            which was centering the controls inside leftover space and reading as a
-            blank cream void instead of "generous padding". Wood board (BOARD-WOOD,
-            nine-sliced so it spans any width) holds levels/status/bet; the play plank
-            sits below it on phones, to its right on wide screens. */}
+        {/* Sized to its own content, pinned to the bottom. Wood board (BOARD-WOOD,
+            nine-sliced so it spans any width) holds levels/message/bet; upright phones
+            stack levels and bet, with the play planks underneath, within thumb reach. */}
         <div style={{
           flex: '0 0 auto', minWidth: 0, background: theme.bgDeep, borderTop: `1px solid ${theme.borderSoft}`,
-          display: 'grid', alignItems: 'center',
-          ...(rowTray
-            ? {
-                padding: compact ? '6px 10px' : '12px 20px', gap: compact ? '10px' : '20px',
-                // Wide: board sized to its fixed-width tiles, planks take the rest.
-                // Landscape phone: fluid board, narrower plank column.
-                gridTemplateColumns: wide ? 'auto minmax(280px, 1fr)' : 'minmax(0, 2.6fr) minmax(140px, 1fr)',
-              }
-            : { padding: compact ? '6px 6px 8px' : '10px 10px 12px', gap: compact ? '6px' : '10px', gridTemplateColumns: 'minmax(0, 1fr)' }),
+          display: 'grid', alignItems: 'center', justifyContent: 'center',
+          padding: !bar ? '6px 6px 8px' : compact ? '5px 10px' : '8px 16px', gap: '6px',
+          // Capped so the board doesn't stretch into endless planks on very wide screens.
+          gridTemplateColumns: 'minmax(0, 1240px)',
         }}>
           <div style={{
-            ...frame(WOOD.board, 42, compact ? '10px' : rowTray ? '22px' : '16px'),
+            ...frame(WOOD.board, 42, framedMessage ? '11px' : bar ? '8px' : '10px'),
             backgroundColor: theme.woodDark, backgroundClip: 'padding-box',
-            padding: compact ? '0' : rowTray ? '4px 6px' : '2px',
             minWidth: 0,
-            display: 'grid', gap: compact ? '5px' : rowTray ? '18px' : '10px', alignItems: 'center',
-            gridTemplateColumns: boardRow ? (wide ? 'auto auto' : 'minmax(0, 1fr) minmax(0, 1.15fr)') : 'minmax(0, 1fr)',
+            display: 'grid', gap: framedMessage ? '12px' : bar ? '8px' : '5px', alignItems: 'center',
+            gridTemplateColumns: framedMessage ? 'minmax(0, 1fr) minmax(0, 0.85fr) minmax(0, 1.1fr)'
+              : bar ? 'minmax(0, 1fr) minmax(0, 1.1fr)' : 'minmax(0, 1fr)',
           }}>
-            <div style={{ display: 'grid', gap: compact ? '4px' : '8px', minWidth: 0 }}>
-              <DifficultySelector
-                difficultyKeys={difficultyKeys}
-                difficulties={difficulties}
-                selected={selectedDifficulty}
-                onSelect={setDifficulty}
-                disabled={!isIdleLike}
-                compact={compact}
-                fixedWidth={wide}
-                narrow={boardRow}
-              />
+            <DifficultySelector
+              difficultyKeys={difficultyKeys}
+              difficulties={difficulties}
+              selected={selectedDifficulty}
+              onSelect={setDifficulty}
+              disabled={!isIdleLike}
+              height={barHeight}
+              fontSize={bar ? 'clamp(11px, 1.4vw, 15px)' : 'clamp(12px, 3.4vw, 14px)'}
+            />
 
-              <div style={{
-                ...(compact ? {} : frame(WOOD.cartoucheWood, 22, '8px 12px')),
-                ...woodText, fontWeight: 700, fontSize: compact ? '11px' : '14px',
-                minHeight: compact ? '16px' : '36px', padding: compact ? '0 4px' : '0 6px',
-                display: 'flex', gap: '6px', alignItems: 'center', justifyContent: 'center',
-                flexWrap: compact ? 'nowrap' : 'wrap', whiteSpace: compact ? 'nowrap' : 'normal',
-                overflow: 'hidden', textAlign: 'center', minWidth: 0,
+            {framedMessage && (
+              <div role="status" style={{
+                ...frame(WOOD.cartoucheWood, 22, '8px 12px'),
+                ...woodText, fontWeight: 700, fontSize: 'clamp(12px, 1.25vw, 15px)', lineHeight: 1.15,
+                height: `${barHeight}px`, minWidth: 0, overflow: 'hidden',
+                display: 'flex', flexWrap: 'wrap', columnGap: '6px', alignContent: 'center',
+                alignItems: 'center', justifyContent: 'center', textAlign: 'center',
               }}>
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{translate(message)}</span>
-                {status === 'active' && (
-                  <span style={{ color: theme.accentGold, flexShrink: 0 }}>
-                    · {t('game.remaining', { count: lanesRemaining })}
-                  </span>
-                )}
-                {status === 'cashed' && cashoutMultiplier != null && (
-                  <span style={{ color: theme.accentGold, flexShrink: 0 }}>· {fmt.multiplier(cashoutMultiplier)}</span>
-                )}
+                {statusLine}
               </div>
-            </div>
+            )}
 
             <BetControls
-              bet={bet} setBet={setBet} betError={betError}
+              bet={bet} setBet={setBet}
               minBet={minBet} maxBet={maxBet} balance={balance}
               isIdleLike={isIdleLike}
-              compact={compact}
-              width={boardRow && wide ? '400px' : '100%'}
+              compact={!framedMessage}
+              touch={!bar}
+              height={barHeight}
             />
           </div>
 
-          <ActionButtons
-            tall={rowTray && !compact}
-            compact={compact}
-            bet={bet} balance={balance} minBet={minBet}
-            status={status} isIdleLike={isIdleLike} actionPending={actionPending}
-            step={step_} multiplier={multiplier} activeBet={activeBet}
-            roundAnimating={roundAnimating}
-            onStart={startRound} onStep={step} onCashOut={cashOut}
-          />
+          {!bar && actionButtons}
         </div>
       </div>
 

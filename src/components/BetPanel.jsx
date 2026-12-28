@@ -17,7 +17,7 @@ function usePress() {
   return { hover, pressed, handlers };
 }
 
-function ArrowButton({ dir, onClick, disabled, label, compact }) {
+function ArrowButton({ dir, onClick, disabled, label, compact, touch }) {
   const { hover, pressed, handlers } = usePress();
   const lit = !disabled && (hover || pressed);
   const img = dir === 'up' ? (lit ? WOOD.upOn : WOOD.upOff) : (lit ? WOOD.downOn : WOOD.downOff);
@@ -29,7 +29,7 @@ function ArrowButton({ dir, onClick, disabled, label, compact }) {
       disabled={disabled}
       {...handlers}
       style={{
-        width: compact ? '16px' : '22px', height: compact ? '13px' : '18px', padding: 0, border: 'none',
+        width: compact && !touch ? '16px' : '22px', height: touch ? '14px' : compact ? '13px' : '18px', padding: 0, border: 'none',
         background: `url(${img}) center / contain no-repeat`,
         cursor: disabled ? 'not-allowed' : 'pointer',
         opacity: disabled ? 0.5 : 1,
@@ -51,7 +51,7 @@ function QuickButton({ onClick, disabled, children, compact }) {
         ...frame(WOOD.miseBtn, 8, compact ? '3px' : '4px'),
         ...woodText,
         minWidth: 0, width: '100%', height: '100%', padding: 0, overflow: 'hidden',
-        fontSize: compact ? '13px' : '16px',
+        fontSize: compact ? '13px' : 'clamp(13px, 1.4vw, 16px)',
         cursor: disabled ? 'not-allowed' : 'pointer',
         opacity: disabled ? 0.5 : 1,
         transform: pressed && !disabled ? 'translateY(2px)' : 'none',
@@ -68,19 +68,21 @@ function QuickButton({ onClick, disabled, children, compact }) {
 //
 // One grid row whose columns are all minmax(0, …): the counter takes ~1.8 shares and
 // each quick button one, so the whole row always shrinks to fit its block.
-export function BetControls({ bet, setBet, betError, minBet, maxBet, balance, isIdleLike, compact = false, width = '100%' }) {
-  const { t, translate, fmt } = useI18n();
+export function BetControls({ bet, setBet, minBet, maxBet, balance, isIdleLike, compact = false, touch = false, height }) {
+  const { t, fmt } = useI18n();
   const disabled = !isIdleLike;
   const betLabel = t('game.bet');
   // The label sits in the fixed light-wood third of the counter artwork: longer
   // words ("Einsatz", "Puntata") get a smaller size instead of spilling out of it.
-  const labelSize = (compact ? 13 : 17) * Math.min(1, 5.5 / Math.max(5.5, betLabel.length));
-  const symbol = <span style={{ ...inkText, fontSize: compact ? '15px' : '20px', flexShrink: 0 }}>{fmt.currencySymbol}</span>;
+  const labelSize = (compact ? 12 : 17) * Math.min(1, 5.5 / Math.max(5.5, betLabel.length));
+  // Small screens: three-digit bets must stay fully readable in the narrow paper field.
+  const amountSize = compact ? '14px' : '20px';
+  const symbol = <span style={{ ...inkText, fontSize: amountSize, flexShrink: 0 }}>{fmt.currencySymbol}</span>;
   return (
-    <div style={{ display: 'grid', gap: '4px', width, maxWidth: '100%', minWidth: 0 }}>
+    <div style={{ display: 'grid', gap: '4px', minWidth: 0 }}>
       <div style={{
-        display: 'grid', gridTemplateColumns: `${compact ? 'minmax(0, 2.2fr)' : 'minmax(150px, 2fr)'} repeat(4, minmax(0, 1fr))`,
-        gap: compact ? '4px' : '6px', height: compact ? '44px' : '60px', alignItems: 'stretch',
+        display: 'grid', gridTemplateColumns: `${compact ? 'minmax(0, 2.8fr)' : 'minmax(130px, 2fr)'} repeat(4, minmax(0, 1fr))`,
+        gap: compact ? '4px' : '6px', height: `${height}px`, alignItems: 'stretch',
       }}>
         <div style={{
           position: 'relative', minWidth: 0,
@@ -110,15 +112,15 @@ export function BetControls({ bet, setBet, betError, minBet, maxBet, balance, is
               style={{
                 ...inkText, flex: '1 1 auto', minWidth: 0, width: '100%',
                 border: 'none', background: 'transparent', outline: 'none', padding: 0,
-                fontSize: compact ? '15px' : '20px', textAlign: fmt.currencySymbolFirst ? 'left' : 'right', fontVariantNumeric: 'tabular-nums',
+                fontSize: amountSize, textAlign: fmt.currencySymbolFirst ? 'left' : 'right', fontVariantNumeric: 'tabular-nums',
                 cursor: disabled ? 'not-allowed' : 'text',
               }}
             />
             {!fmt.currencySymbolFirst && symbol}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1px', flexShrink: 0, marginLeft: '2px' }}>
-              <ArrowButton dir="up" label={t('game.increaseBet')} disabled={disabled} compact={compact}
+              <ArrowButton dir="up" touch={touch} label={t('game.increaseBet')} disabled={disabled} compact={compact}
                 onClick={() => setBet(Math.min(maxBet, bet + 1))} />
-              <ArrowButton dir="down" label={t('game.decreaseBet')} disabled={disabled} compact={compact}
+              <ArrowButton dir="down" touch={touch} label={t('game.decreaseBet')} disabled={disabled} compact={compact}
                 onClick={() => setBet(Math.max(minBet, bet - 1))} />
             </div>
           </div>
@@ -133,10 +135,6 @@ export function BetControls({ bet, setBet, betError, minBet, maxBet, balance, is
           <QuickButton key={label} onClick={fn} disabled={disabled} compact={compact}>{label}</QuickButton>
         ))}
       </div>
-
-      {betError && (
-        <div style={{ ...woodText, fontWeight: 700, color: theme.accentGold, fontSize: compact ? '11px' : '13px', paddingLeft: '4px' }}>{translate(betError)}</div>
-      )}
     </div>
   );
 }
@@ -145,7 +143,7 @@ export function BetControls({ bet, setBet, betError, minBet, maxBet, balance, is
 // grey-brown when unavailable (PLAY-BTN-OFF). The cashout plank uses the weathered
 // PLAY-BTN-OFF artwork as its normal look so it reads apart from "Avancer" — its
 // disabled state is therefore faded out instead of swapping artwork.
-function PlankButton({ onClick, disabled, children, tall, compact, cashout = false }) {
+function PlankButton({ onClick, disabled, children, onScene, cashout = false }) {
   const { pressed, handlers } = usePress();
   const img = pressed && !disabled ? WOOD.playClick
     : disabled || cashout ? WOOD.playOff
@@ -157,17 +155,17 @@ function PlankButton({ onClick, disabled, children, tall, compact, cashout = fal
       disabled={disabled}
       {...handlers}
       style={{
-        ...frame(img, '36 44', compact ? '10px 13px' : '16px 20px'),
+        ...frame(img, '36 44', '8px 13px'),
         ...woodText,
-        flex: '1 1 0', minWidth: 0, overflow: 'hidden',
-        minHeight: compact ? '50px' : tall ? '84px' : '72px', padding: '0 4px',
-        // Wide screens: scales with the viewport so two planks side by side still fit their labels
-        fontSize: compact ? '17px' : tall ? 'clamp(15px, 1.35vw, 26px)' : '22px', fontVariant: 'small-caps', letterSpacing: '0.04em',
+        flex: onScene ? '0 0 auto' : '1 1 0', minWidth: 0, overflow: 'hidden', padding: 0,
+        // On the scene the planks follow its size (cqw/cqh: App.jsx's size container)
+        height: onScene ? 'clamp(46px, 17cqh, 88px)' : '56px',
+        fontSize: onScene ? 'clamp(12px, max(2cqw, 2.6cqh), 28px)' : 'clamp(15px, 4.4vw, 18px)', fontVariant: 'small-caps', letterSpacing: '0.04em',
         lineHeight: 1.05,
         cursor: disabled ? 'not-allowed' : 'pointer',
         color: disabled && !cashout ? theme.disabledBg : theme.woodText,
         opacity: faded ? 0.55 : 1,
-        filter: faded ? 'grayscale(0.6)' : 'none',
+        filter: faded ? 'grayscale(0.6)' : onScene ? 'drop-shadow(0 3px 5px rgba(20,8,2,0.5))' : 'none',
         transform: pressed && !disabled ? 'translateY(2px)' : 'none',
         transition: 'transform 100ms ease, opacity 150ms ease',
       }}
@@ -179,7 +177,7 @@ function PlankButton({ onClick, disabled, children, tall, compact, cashout = fal
 
 export function ActionButtons({
   bet, balance, minBet, status, isIdleLike, step, multiplier, activeBet, actionPending, roundAnimating,
-  onStart, onStep, onCashOut, tall = false, compact = false,
+  onStart, onStep, onCashOut, onScene = false,
 }) {
   const { t } = useI18n();
   // isIdleLike flips true the instant a round busts/cashes out, but the road
@@ -191,17 +189,19 @@ export function ActionButtons({
   const canCashOut = status === 'active' && step >= 1 && !actionPending;
 
   return (
-    <div style={{ display: 'flex', gap: compact ? '6px' : '8px', minWidth: 0 }}>
+    // On the scene they stack from the bottom up, so "Avancer" takes the exact place of
+    // "Jouer" and the cashout plank appears above it.
+    <div style={{ display: 'flex', flexDirection: onScene ? 'column-reverse' : 'row', gap: '6px', minWidth: 0 }}>
       {isIdleLike ? (
-        <PlankButton onClick={onStart} disabled={!canStart} tall={tall} compact={compact}>
+        <PlankButton onClick={onStart} disabled={!canStart} onScene={onScene}>
           {balance < bet ? t('game.insufficientBalance') : t('game.play', { amount: bet })}
         </PlankButton>
       ) : (
         <>
-          <PlankButton onClick={onStep} disabled={!canStep} tall={tall} compact={compact}>
+          <PlankButton onClick={onStep} disabled={!canStep} onScene={onScene}>
             {t('game.advance')}
           </PlankButton>
-          <PlankButton onClick={onCashOut} disabled={!canCashOut} tall={tall} compact={compact} cashout>
+          <PlankButton onClick={onCashOut} disabled={!canCashOut} onScene={onScene} cashout>
             {step >= 1 ? t('game.cashOutAmount', { amount: activeBet * multiplier }) : t('game.cashOut')}
           </PlankButton>
         </>
